@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<!--
+  Huecraft — a real-time color palette tool.
+  Single self-contained file. No build step, no npm install, no server.
+  Just double-click this file (or open it in any browser) to run it.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>Huecraft — real-time color palette tool</title>
+<meta name="description" content="Pick a five-color palette and watch it apply live to a real page layout, with contrast checking and CSS/Tailwind export.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --shell-bg:#121316;
+    --shell-surface:#1B1D21;
+    --shell-surface-2:#202226;
+    --shell-border:#2B2E33;
+    --shell-text:#EDEDEA;
+    --shell-text-dim:#8A8D93;
+    --accent-fixed:#7C6CF6;
+    --font-display:'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+    --font-body:'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --font-mono:'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background:var(--shell-bg);
+    color:var(--shell-text);
+    font-family:var(--font-body);
+    -webkit-font-smoothing:antialiased;
+  }
+  :focus-visible{ outline:2px solid var(--accent-fixed); outline-offset:2px; }
+  button, input{ font:inherit; color:inherit; }
+
+  /* ---------- app shell ---------- */
+  .app{ display:flex; flex-direction:column; min-height:100vh; }
+  .toolbar{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 22px; border-bottom:1px solid var(--shell-border);
+    flex-wrap:wrap; gap:10px;
+  }
+  .brand{ display:flex; align-items:center; gap:10px; }
+  .brand-mark{
+    width:20px; height:20px; border-radius:50%;
+    background:conic-gradient(from 0deg, red, yellow, lime, cyan, blue, magenta, red);
+    animation:spin 7s linear infinite;
+    flex-shrink:0;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce){ .brand-mark{ animation:none; } }
+  .brand-name{ font-family:var(--font-display); font-weight:700; font-size:17px; letter-spacing:-.01em; }
+  .brand-tag{ font-family:var(--font-mono); font-size:11px; color:var(--shell-text-dim); display:none; }
+  @media (min-width:560px){ .brand-tag{ display:inline; margin-left:6px; } }
+  .toolbar-actions{ display:flex; gap:10px; }
+
+  .btn{ font-family:var(--font-body); font-weight:600; font-size:13.5px; border-radius:8px; padding:9px 16px; cursor:pointer; border:1px solid transparent; transition:opacity .15s ease, border-color .15s ease; }
+  .btn-ghost{ background:transparent; border-color:var(--shell-border); color:var(--shell-text); }
+  .btn-ghost:hover{ border-color:var(--shell-text-dim); }
+  .btn-primary{ background:var(--accent-fixed); color:#fff; }
+  .btn-primary:hover{ opacity:.9; }
+
+  .workspace{ display:flex; flex-direction:column; flex:1; }
+
+  /* ---------- rail (controls) ---------- */
+  .rail{ padding:20px; display:flex; flex-direction:column; gap:22px; border-bottom:1px solid var(--shell-border); }
+  .rail-section-title{ font-family:var(--font-mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--shell-text-dim); margin:0 0 10px; }
+
+  .swatch-list{ display:flex; flex-direction:column; gap:10px; }
+  .swatch-row{ display:flex; align-items:center; gap:12px; padding:10px; border:1px solid var(--shell-border); border-radius:10px; background:var(--shell-surface); }
+
+  input[type=color]{
+    -webkit-appearance:none; appearance:none;
+    width:38px; height:38px; flex-shrink:0;
+    border:1px solid var(--shell-border); border-radius:8px;
+    padding:0; cursor:pointer; background:none;
+  }
+  input[type=color]::-webkit-color-swatch-wrapper{ padding:0; border-radius:8px; }
+  input[type=color]::-webkit-color-swatch{ border:none; border-radius:8px; }
+  input[type=color]::-moz-color-swatch{ border:none; border-radius:8px; }
+
+  .swatch-meta{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .swatch-role{ font-size:13px; font-weight:600; }
+  .swatch-hint{ font-size:11px; color:var(--shell-text-dim); }
+
+  .hex-input{
+    width:84px; font-family:var(--font-mono); font-size:12.5px;
+    background:var(--shell-surface-2); border:1px solid var(--shell-border);
+    color:var(--shell-text); border-radius:6px; padding:7px 6px; text-align:center;
+  }
+
+  .lock-btn{
+    width:30px; height:30px; flex-shrink:0; display:flex; align-items:center; justify-content:center;
+    border-radius:6px; border:1px solid var(--shell-border); background:transparent;
+    color:var(--shell-text-dim); cursor:pointer;
+  }
+  .lock-btn.locked{ background:var(--accent-fixed); border-color:var(--accent-fixed); color:#fff; }
+  .lock-btn svg{ width:14px; height:14px; display:block; }
+  .lock-icon-closed{ display:none; }
+  .lock-btn.locked .lock-icon-open{ display:none; }
+  .lock-btn.locked .lock-icon-closed{ display:block; }
+
+  .hue-block{ display:flex; flex-direction:column; gap:10px; }
+  .hue-label-row{ display:flex; justify-content:space-between; align-items:baseline; }
+  .hue-value{ font-family:var(--font-mono); font-size:13px; color:var(--shell-text-dim); }
+  .hue-slider{
+    -webkit-appearance:none; appearance:none; width:100%; height:10px; border-radius:999px;
+    background:linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+    cursor:pointer;
+  }
+  .hue-slider::-webkit-slider-thumb{
+    -webkit-appearance:none; width:18px; height:18px; border-radius:50%;
+    background:#fff; border:2px solid var(--shell-bg); box-shadow:0 0 0 1px rgba(255,255,255,.5);
+    cursor:pointer;
+  }
+  .hue-slider::-moz-range-thumb{
+    width:18px; height:18px; border-radius:50%; background:#fff; border:2px solid var(--shell-bg);
+    box-shadow:0 0 0 1px rgba(255,255,255,.5); cursor:pointer;
+  }
+  .hue-hint{ font-size:11.5px; color:var(--shell-text-dim); margin:0; }
+
+  .contrast-card{ border:1px solid var(--shell-border); border-radius:10px; padding:14px; background:var(--shell-surface); display:flex; flex-direction:column; gap:10px; }
+  .contrast-row{ display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px; }
+  .contrast-row-label{ color:var(--shell-text-dim); }
+  .contrast-right{ display:flex; align-items:center; gap:6px; }
+  .contrast-ratio{ font-family:var(--font-mono); font-weight:600; }
+  .badge{ font-family:var(--font-mono); font-size:10.5px; padding:3px 7px; border-radius:5px; font-weight:600; white-space:nowrap; }
+  .badge.pass{ background:rgba(80,200,120,.18); color:#5FD68A; }
+  .badge.fail{ background:rgba(240,90,90,.18); color:#F27272; }
+
+  @media (min-width:900px){
+    .app{ height:100vh; overflow:hidden; }
+    .workspace{ flex-direction:row; flex:1; overflow:hidden; }
+    .rail{ width:340px; flex-shrink:0; border-bottom:none; border-right:1px solid var(--shell-border); overflow-y:auto; height:100%; }
+    .preview-wrap{ flex:1; overflow-y:auto; height:100%; }
+  }
+
+  /* ---------- preview pane ---------- */
+  .preview-wrap{ display:flex; flex-direction:column; }
+  .preview-toolbar{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:14px 24px; border-bottom:1px solid var(--shell-border); flex-wrap:wrap;
+  }
+  .preview-toolbar-label{ font-family:var(--font-mono); font-size:11.5px; color:var(--shell-text-dim); letter-spacing:.03em; }
+  .device-toggle{ display:flex; gap:4px; background:var(--shell-surface); border:1px solid var(--shell-border); border-radius:8px; padding:3px; }
+  .device-btn{ font-family:var(--font-body); font-size:12.5px; font-weight:500; padding:6px 12px; border-radius:6px; border:none; background:transparent; color:var(--shell-text-dim); cursor:pointer; }
+  .device-btn.active{ background:var(--shell-surface-2); color:var(--shell-text); }
+
+  .preview-stage{ padding:22px; }
+  .preview-canvas{
+    border-radius:14px; overflow:hidden; border:1px solid var(--shell-border);
+    background:var(--pv-background); color:var(--pv-text);
+    font-family:var(--font-body);
+    transition:background-color .2s ease, color .2s ease;
+  }
+  .preview-canvas.force-mobile{ max-width:390px; margin:0 auto; }
+
+  .pv-nav{ display:flex; align-items:center; justify-content:space-between; padding:18px 40px; border-bottom:1px solid rgba(128,128,128,.18); }
+  .pv-nav-brand{ display:flex; align-items:center; gap:8px; font-family:var(--font-display); font-weight:700; font-size:18px; }
+  .pv-nav-dot{ width:10px; height:10px; border-radius:50%; background:var(--pv-primary); display:inline-block; flex-shrink:0; }
+  .pv-nav-links{ display:flex; gap:28px; font-size:14px; font-weight:500; }
+  .pv-nav-links a{ color:inherit; text-decoration:none; opacity:.75; }
+  .pv-nav-links a:hover{ opacity:1; }
+
+  .pv-btn{ font-family:var(--font-body); font-weight:600; font-size:14px; border:none; border-radius:8px; padding:11px 20px; cursor:pointer; transition:transform .15s ease, opacity .15s ease; }
+  .pv-btn:hover{ transform:translateY(-1px); opacity:.92; }
+  .pv-btn:active{ transform:translateY(0); }
+  .pv-btn-sm{ padding:8px 16px; font-size:13px; }
+  .pv-btn-primary{ background:var(--pv-primary); color:var(--pv-on-primary); }
+  .pv-btn-secondary{ background:transparent; color:var(--pv-text); border:1.5px solid rgba(128,128,128,.35); }
+  .pv-btn-accent{ background:var(--pv-accent); color:var(--pv-on-accent); }
+
+  .pv-hero{ max-width:760px; margin:0 auto; padding:100px 40px 80px; text-align:center; }
+  .pv-eyebrow{ display:inline-block; font-family:var(--font-mono); font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--pv-primary); background:rgba(128,128,128,.12); padding:6px 14px; border-radius:999px; margin-bottom:22px; }
+  .pv-hero h1{ font-family:var(--font-display); font-size:44px; line-height:1.12; font-weight:700; margin:0 0 18px; letter-spacing:-.01em; }
+  .pv-lede{ font-size:17px; line-height:1.6; opacity:.75; max-width:520px; margin:0 auto 34px; }
+  .pv-hero-actions{ display:flex; gap:14px; justify-content:center; margin-bottom:56px; flex-wrap:wrap; }
+  .pv-hero-stats{ display:flex; justify-content:center; gap:48px; padding-top:40px; border-top:1px solid rgba(128,128,128,.18); flex-wrap:wrap; }
+  .pv-hero-stats div{ display:flex; flex-direction:column; gap:4px; }
+  .pv-hero-stats strong{ font-family:var(--font-display); font-size:24px; }
+  .pv-hero-stats span{ font-size:12.5px; opacity:.65; max-width:150px; }
+
+  .pv-features{ display:grid; grid-template-columns:repeat(3,1fr); gap:20px; padding:0 40px 80px; max-width:1040px; margin:0 auto; }
+  .pv-card{ background:rgba(128,128,128,.07); border:1px solid rgba(128,128,128,.16); border-radius:14px; padding:26px; }
+  .pv-badge{ display:inline-block; font-family:var(--font-mono); font-size:11px; letter-spacing:.06em; text-transform:uppercase; padding:4px 10px; border-radius:999px; background:var(--pv-secondary); color:var(--pv-on-secondary); margin-bottom:14px; }
+  .pv-card h3{ font-family:var(--font-display); font-size:17px; margin:0 0 8px; }
+  .pv-card p{ font-size:14px; line-height:1.55; opacity:.75; margin:0; }
+
+  .pv-quote{ text-align:center; padding:70px 40px; max-width:640px; margin:0 auto; }
+  .pv-quote p{ font-family:var(--font-display); font-size:22px; line-height:1.5; font-weight:500; margin:0 0 14px; }
+  .pv-quote span{ font-size:13px; opacity:.6; }
+
+  .pv-cta{ display:flex; align-items:center; justify-content:space-between; gap:32px; max-width:1040px; margin:0 auto; padding:50px 40px; background:rgba(128,128,128,.07); border-radius:20px 20px 0 0; flex-wrap:wrap; }
+  .pv-cta h2{ font-family:var(--font-display); font-size:24px; margin:0 0 6px; }
+  .pv-cta p{ font-size:14px; opacity:.7; margin:0; }
+  .pv-form{ display:flex; gap:10px; flex-wrap:wrap; }
+  .pv-form input{ font-family:var(--font-body); font-size:14px; padding:11px 14px; border-radius:8px; border:1px solid rgba(128,128,128,.3); background:rgba(128,128,128,.08); color:var(--pv-text); min-width:200px; }
+  .pv-form input::placeholder{ color:currentColor; opacity:.5; }
+
+  .pv-footer{ display:flex; justify-content:space-between; align-items:center; padding:26px 40px; font-size:12.5px; opacity:.55; flex-wrap:wrap; gap:12px; }
+  .pv-footer-links{ display:flex; gap:20px; }
+  .pv-footer-links a{ color:inherit; text-decoration:none; }
+
+  @media (max-width:640px){
+    .pv-nav{ padding:14px 20px; }
+    .pv-nav-links{ display:none; }
+    .pv-hero{ padding:60px 20px 50px; }
+    .pv-hero h1{ font-size:28px; }
+    .pv-hero-actions{ flex-direction:column; }
+    .pv-hero-stats{ flex-direction:column; gap:16px; }
+    .pv-features{ grid-template-columns:1fr; padding:0 20px 50px; }
+    .pv-cta{ flex-direction:column; align-items:flex-start; padding:36px 20px; }
+    .pv-form{ width:100%; }
+    .pv-form input{ flex:1; min-width:0; }
+    .pv-footer{ padding:20px; flex-direction:column; align-items:flex-start; }
+  }
+  .preview-canvas.force-mobile .pv-nav-links{ display:none; }
+  .preview-canvas.force-mobile .pv-hero{ padding:60px 22px 50px; }
+  .preview-canvas.force-mobile .pv-hero h1{ font-size:30px; }
+  .preview-canvas.force-mobile .pv-hero-actions{ flex-direction:column; }
+  .preview-canvas.force-mobile .pv-hero-stats{ flex-direction:column; gap:16px; }
+  .preview-canvas.force-mobile .pv-features{ grid-template-columns:1fr; padding:0 22px 50px; }
+  .preview-canvas.force-mobile .pv-cta{ flex-direction:column; align-items:flex-start; padding:36px 22px; border-radius:0; }
+  .preview-canvas.force-mobile .pv-form{ width:100%; }
+  .preview-canvas.force-mobile .pv-form input{ flex:1; min-width:0; }
+  .preview-canvas.force-mobile .pv-footer{ padding:20px 22px; flex-direction:column; align-items:flex-start; }
+
+  /* ---------- export modal ---------- */
+  .modal-overlay{ position:fixed; inset:0; background:rgba(6,7,8,.6); display:flex; align-items:center; justify-content:center; padding:20px; z-index:50; }
+  .modal-overlay.hidden{ display:none; }
+  .modal{ width:100%; max-width:520px; background:var(--shell-surface); border:1px solid var(--shell-border); border-radius:14px; overflow:hidden; max-height:85vh; display:flex; flex-direction:column; }
+  .modal-head{ display:flex; justify-content:space-between; align-items:center; padding:16px 20px; border-bottom:1px solid var(--shell-border); }
+  .modal-head h2{ font-family:var(--font-display); font-size:17px; margin:0; }
+  .icon-btn{ background:none; border:none; color:var(--shell-text-dim); font-size:22px; cursor:pointer; line-height:1; padding:4px; }
+  .icon-btn:hover{ color:var(--shell-text); }
+  .modal-tabs{ display:flex; gap:4px; padding:12px 20px 0; flex-wrap:wrap; }
+  .tab-btn{ font-family:var(--font-mono); font-size:11.5px; padding:7px 12px; border-radius:6px; border:1px solid var(--shell-border); background:var(--shell-surface-2); color:var(--shell-text-dim); cursor:pointer; }
+  .tab-btn.active{ color:var(--shell-text); background:var(--accent-fixed); border-color:var(--accent-fixed); }
+  .modal-body{ padding:16px 20px; overflow:auto; flex:1; }
+  .code-block{ margin:0; font-family:var(--font-mono); font-size:12.5px; line-height:1.6; background:var(--shell-surface-2); border:1px solid var(--shell-border); border-radius:8px; padding:14px; overflow:auto; white-space:pre; }
+  .code-block.hidden{ display:none; }
+  .png-preview{ display:flex; flex-direction:column; gap:14px; align-items:center; }
+  .png-preview.hidden{ display:none; }
+  .png-preview canvas{ width:100%; max-width:100%; border-radius:8px; border:1px solid var(--shell-border); }
+  .modal-foot{ padding:14px 20px; border-top:1px solid var(--shell-border); display:flex; justify-content:flex-end; }
+  .modal-foot .btn.hidden{ display:none; }
+
+  /* ---------- toast ---------- */
+  .toast{
+    position:fixed; bottom:20px; left:50%; transform:translate(-50%,20px);
+    background:var(--shell-surface); border:1px solid var(--shell-border); color:var(--shell-text);
+    padding:10px 18px; border-radius:8px; font-size:13px; opacity:0; pointer-events:none;
+    transition:opacity .2s ease, transform .2s ease; z-index:60;
+  }
+  .toast.visible{ opacity:1; transform:translate(-50%,0); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="toolbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Huecraft</span>
+      <span class="brand-tag">real-time color palette tool</span>
+    </div>
+    <div class="toolbar-actions">
+      <button class="btn btn-ghost" id="randomizeBtn">Shuffle palette</button>
+      <button class="btn btn-primary" id="exportBtn">Export</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+
+    <!-- ===== controls rail ===== -->
+    <aside class="rail" aria-label="Palette controls">
+
+      <div>
+        <p class="rail-section-title">Palette</p>
+        <div class="swatch-list">
+
+          <div class="swatch-row">
+            <input type="color" data-role="text" value="#14181c" aria-label="Text color">
+            <div class="swatch-meta">
+              <span class="swatch-role">Text</span>
+              <span class="swatch-hint">Body copy &amp; headings</span>
+            </div>
+            <input type="text" class="hex-input" data-role="text" value="#14181C" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Text hex value">
+            <button class="lock-btn" data-role="text" aria-pressed="false" aria-label="Lock text">
+              <svg class="lock-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>
+              <svg class="lock-icon-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </button>
+          </div>
+
+          <div class="swatch-row">
+            <input type="color" data-role="background" value="#f1f4f1" aria-label="Background color">
+            <div class="swatch-meta">
+              <span class="swatch-role">Background</span>
+              <span class="swatch-hint">Page canvas</span>
+            </div>
+            <input type="text" class="hex-input" data-role="background" value="#F1F4F1" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Background hex value">
+            <button class="lock-btn" data-role="background" aria-pressed="false" aria-label="Lock background">
+              <svg class="lock-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>
+              <svg class="lock-icon-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </button>
+          </div>
+
+          <div class="swatch-row">
+            <input type="color" data-role="primary" value="#2f5de3" aria-label="Primary color">
+            <div class="swatch-meta">
+              <span class="swatch-role">Primary</span>
+              <span class="swatch-hint">Buttons &amp; links</span>
+            </div>
+            <input type="text" class="hex-input" data-role="primary" value="#2F5DE3" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Primary hex value">
+            <button class="lock-btn" data-role="primary" aria-pressed="false" aria-label="Lock primary">
+              <svg class="lock-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>
+              <svg class="lock-icon-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </button>
+          </div>
+
+          <div class="swatch-row">
+            <input type="color" data-role="secondary" value="#0ea39a" aria-label="Secondary color">
+            <div class="swatch-meta">
+              <span class="swatch-role">Secondary</span>
+              <span class="swatch-hint">Supporting UI &amp; badges</span>
+            </div>
+            <input type="text" class="hex-input" data-role="secondary" value="#0EA39A" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Secondary hex value">
+            <button class="lock-btn" data-role="secondary" aria-pressed="false" aria-label="Lock secondary">
+              <svg class="lock-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>
+              <svg class="lock-icon-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </button>
+          </div>
+
+          <div class="swatch-row">
+            <input type="color" data-role="accent" value="#f5b942" aria-label="Accent color">
+            <div class="swatch-meta">
+              <span class="swatch-role">Accent</span>
+              <span class="swatch-hint">Highlights &amp; CTAs</span>
+            </div>
+            <input type="text" class="hex-input" data-role="accent" value="#F5B942" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Accent hex value">
+            <button class="lock-btn" data-role="accent" aria-pressed="false" aria-label="Lock accent">
+              <svg class="lock-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>
+              <svg class="lock-icon-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      <div class="hue-block">
+        <p class="rail-section-title">Hue rotation</p>
+        <div class="hue-label-row">
+          <label for="hueSlider" class="swatch-hint">Rotate the whole palette together</label>
+          <span class="hue-value" id="hueValue">0°</span>
+        </div>
+        <input type="range" min="0" max="360" step="1" value="0" class="hue-slider" id="hueSlider" aria-label="Hue rotation in degrees">
+        <p class="hue-hint">Drag to shift every color's hue in sync, live, without changing how saturated or light each one is.</p>
+      </div>
+
+      <div>
+        <p class="rail-section-title">Contrast</p>
+        <div class="contrast-card">
+          <div class="contrast-row">
+            <span class="contrast-row-label">Text on background</span>
+            <div class="contrast-right">
+              <span class="contrast-ratio" id="ratioTextBg">—</span>
+              <span class="badge" id="badgeAA">AA</span>
+              <span class="badge" id="badgeAAA">AAA</span>
+            </div>
+          </div>
+          <div class="contrast-row">
+            <span class="contrast-row-label">Primary on background</span>
+            <div class="contrast-right">
+              <span class="contrast-ratio" id="ratioPrimaryBg">—</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </aside>
+
+    <!-- ===== live preview ===== -->
+    <main class="preview-wrap">
+      <div class="preview-toolbar">
+        <span class="preview-toolbar-label">Live preview — "Loop", a demo focus-timer site</span>
+        <div class="device-toggle" role="group" aria-label="Preview width">
+          <button class="device-btn active" data-device="desktop" aria-pressed="true">Desktop</button>
+          <button class="device-btn" data-device="mobile" aria-pressed="false">Mobile</button>
+        </div>
+      </div>
+
+      <div class="preview-stage">
+        <div class="preview-canvas" id="previewCanvas">
+
+          <nav class="pv-nav">
+            <div class="pv-nav-brand"><span class="pv-nav-dot" aria-hidden="true"></span>Loop</div>
+            <div class="pv-nav-links">
+              <a href="#">Product</a>
+              <a href="#">Pricing</a>
+              <a href="#">Changelog</a>
+            </div>
+            <button class="pv-btn pv-btn-primary pv-btn-sm">Start free</button>
+          </nav>
+
+          <section class="pv-hero">
+            <span class="pv-eyebrow">Focus timer for deep work</span>
+            <h1>Forty-five minutes of undivided attention.</h1>
+            <p class="pv-lede">Loop blocks distractions, tracks your streak, and ends the session before burnout starts.</p>
+            <div class="pv-hero-actions">
+              <button class="pv-btn pv-btn-primary">Start a session</button>
+              <button class="pv-btn pv-btn-secondary">Watch the 90-second demo</button>
+            </div>
+            <div class="pv-hero-stats">
+              <div><strong>12m</strong><span>average time to first deep-work session</span></div>
+              <div><strong>68%</strong><span>of streaks survive a missed day</span></div>
+              <div><strong>4.8/5</strong><span>from 2,300 people who finish things</span></div>
+            </div>
+          </section>
+
+          <section class="pv-features">
+            <article class="pv-card">
+              <span class="pv-badge">Adaptive</span>
+              <h3>Session lengths that adapt</h3>
+              <p>Loop learns your focus curve and adjusts session length automatically after your first week.</p>
+            </article>
+            <article class="pv-card">
+              <span class="pv-badge">Minimal</span>
+              <h3>One tab, no tabs</h3>
+              <p>A full-screen timer with nothing else on it. No feed, no badge count, no reason to leave.</p>
+            </article>
+            <article class="pv-card">
+              <span class="pv-badge">Forgiving</span>
+              <h3>Streaks that don't punish</h3>
+              <p>Miss a day and Loop shortens tomorrow's target instead of resetting you to zero.</p>
+            </article>
+          </section>
+
+          <section class="pv-quote">
+            <p>"I finally finish sketches in one sitting instead of four."</p>
+            <span>— Priya N., freelance illustrator</span>
+          </section>
+
+          <section class="pv-cta">
+            <div>
+              <h2>Free for your first 10 sessions.</h2>
+              <p>No card. Cancel the habit of not finishing things instead.</p>
+            </div>
+            <form class="pv-form" onsubmit="return false;">
+              <input type="email" placeholder="you@studio.com" aria-label="Email address">
+              <button class="pv-btn pv-btn-accent" type="submit">Get notified</button>
+            </form>
+          </section>
+
+          <footer class="pv-footer">
+            <span>© Loop — a demo brand for previewing color palettes.</span>
+            <div class="pv-footer-links">
+              <a href="#">Privacy</a>
+              <a href="#">Terms</a>
+              <a href="#">Contact</a>
+            </div>
+          </footer>
+
+        </div>
+      </div>
+    </main>
+
+  </div>
+</div>
+
+<!-- ===== export modal ===== -->
+<div class="modal-overlay hidden" id="exportOverlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+    <div class="modal-head">
+      <h2 id="exportTitle">Export palette</h2>
+      <button class="icon-btn" id="closeExport" aria-label="Close export dialog">×</button>
+    </div>
+    <div class="modal-tabs" role="tablist">
+      <button class="tab-btn active" data-format="css" role="tab">CSS variables</button>
+      <button class="tab-btn" data-format="tailwind" role="tab">Tailwind</button>
+      <button class="tab-btn" data-format="json" role="tab">JSON</button>
+      <button class="tab-btn" data-format="png" role="tab">PNG swatch</button>
+    </div>
+    <div class="modal-body">
+      <pre class="code-block" id="codeBlock"><code id="codeText"></code></pre>
+      <div class="png-preview hidden" id="pngPreview">
+        <canvas id="swatchCanvas" width="600" height="200"></canvas>
+        <button class="btn btn-primary" id="downloadPngBtn">Download PNG</button>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" id="copyCodeBtn">Copy to clipboard</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var roles = ['text','background','primary','secondary','accent'];
+  var roleLabels = { text:'Text', background:'Background', primary:'Primary', secondary:'Secondary', accent:'Accent' };
+
+  /* ---------- color math ---------- */
+  function hexToRgb(hex){
+    hex = hex.replace('#','');
+    if (hex.length === 3) hex = hex.split('').map(function(c){ return c+c; }).join('');
+    var num = parseInt(hex, 16);
+    return { r:(num>>16)&255, g:(num>>8)&255, b:num&255 };
+  }
+  function rgbToHex(r,g,b){
+    return '#' + [r,g,b].map(function(v){
+      var h = Math.max(0, Math.min(255, Math.round(v))).toString(16);
+      return h.length === 1 ? '0'+h : h;
+    }).join('');
+  }
+  function rgbToHsl(r,g,b){
+    r/=255; g/=255; b/=255;
+    var max=Math.max(r,g,b), min=Math.min(r,g,b);
+    var h, s, l=(max+min)/2;
+    if (max===min){ h=s=0; }
+    else{
+      var d=max-min;
+      s = l>0.5 ? d/(2-max-min) : d/(max+min);
+      switch(max){
+        case r: h=(g-b)/d+(g<b?6:0); break;
+        case g: h=(b-r)/d+2; break;
+        default: h=(r-g)/d+4;
+      }
+      h/=6;
+    }
+    return { h:h*360, s:s*100, l:l*100 };
+  }
+  function hslToRgb(h,s,l){
+    h = ((h%360)+360)%360; h/=360; s/=100; l/=100;
+    var r,g,b;
+    if (s===0){ r=g=b=l; }
+    else{
+      var hue2rgb = function(p,q,t){
+        if (t<0) t+=1;
+        if (t>1) t-=1;
+        if (t<1/6) return p+(q-p)*6*t;
+        if (t<1/2) return q;
+        if (t<2/3) return p+(q-p)*(2/3-t)*6;
+        return p;
+      };
+      var q = l<0.5 ? l*(1+s) : l+s-l*s;
+      var p = 2*l-q;
+      r = hue2rgb(p,q,h+1/3);
+      g = hue2rgb(p,q,h);
+      b = hue2rgb(p,q,h-1/3);
+    }
+    return { r:r*255, g:g*255, b:b*255 };
+  }
+  function hexToHsl(hex){ var c=hexToRgb(hex); return rgbToHsl(c.r,c.g,c.b); }
+  function hslToHex(h,s,l){ var c=hslToRgb(h,s,l); return rgbToHex(c.r,c.g,c.b); }
+  function relLuminance(c){
+    var vals = [c.r,c.g,c.b].map(function(v){
+      v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4);
+    });
+    return 0.2126*vals[0] + 0.7152*vals[1] + 0.0722*vals[2];
+  }
+  function contrastRatio(hex1, hex2){
+    var L1 = relLuminance(hexToRgb(hex1)), L2 = relLuminance(hexToRgb(hex2));
+    var lighter = Math.max(L1,L2), darker = Math.min(L1,L2);
+    return (lighter+0.05)/(darker+0.05);
+  }
+  function pickTextColor(bgHex){
+    var white = contrastRatio(bgHex, '#ffffff');
+    var black = contrastRatio(bgHex, '#000000');
+    return white >= black ? '#ffffff' : '#0a0a0a';
+  }
+  function rand(min, max){ return min + Math.random()*(max-min); }
+
+  /* ---------- state ---------- */
+  var base = {
+    text:       hexToHsl('#14181C'),
+    background: hexToHsl('#F1F4F1'),
+    primary:    hexToHsl('#2F5DE3'),
+    secondary:  hexToHsl('#0EA39A'),
+    accent:     hexToHsl('#F5B942')
+  };
+  var rotation = 0;
+  var locked = { text:false, background:false, primary:false, secondary:false, accent:false };
+
+  function currentHex(role){
+    var b = base[role];
+    var h = (b.h + rotation + 360) % 360;
+    return hslToHex(h, b.s, b.l);
+  }
+  function paletteHexes(){
+    var out = {};
+    roles.forEach(function(r){ out[r] = currentHex(r); });
+    return out;
+  }
+
+  var root = document.documentElement;
+
+  function applyColors(){
+    roles.forEach(function(role){
+      var hex = currentHex(role);
+      root.style.setProperty('--pv-'+role, hex);
+      var colorInput = document.querySelector('input[type=color][data-role='+role+']');
+      var hexInput = document.querySelector('input.hex-input[data-role='+role+']');
+      if (colorInput) colorInput.value = hex;
+      if (hexInput && document.activeElement !== hexInput) hexInput.value = hex.toUpperCase();
+    });
+    root.style.setProperty('--pv-on-primary', pickTextColor(currentHex('primary')));
+    root.style.setProperty('--pv-on-secondary', pickTextColor(currentHex('secondary')));
+    root.style.setProperty('--pv-on-accent', pickTextColor(currentHex('accent')));
+    updateContrastUI();
+    document.getElementById('hueValue').textContent = Math.round(rotation) + '°';
+  }
+
+  function setBadge(id, pass, label){
+    var el = document.getElementById(id);
+    el.classList.toggle('pass', pass);
+    el.classList.toggle('fail', !pass);
+    el.textContent = label + ' ' + (pass ? 'Pass' : 'Fail');
+  }
+
+  function updateContrastUI(){
+    var tHex = currentHex('text'), bHex = currentHex('background'), pHex = currentHex('primary');
+    var r1 = contrastRatio(tHex, bHex);
+    var r2 = contrastRatio(pHex, bHex);
+    document.getElementById('ratioTextBg').textContent = r1.toFixed(2) + ':1';
+    document.getElementById('ratioPrimaryBg').textContent = r2.toFixed(2) + ':1';
+    setBadge('badgeAA', r1 >= 4.5, 'AA');
+    setBadge('badgeAAA', r1 >= 7, 'AAA');
+  }
+
+  /* ---------- swatch rows ---------- */
+  roles.forEach(function(role){
+    var colorInput = document.querySelector('input[type=color][data-role='+role+']');
+    var hexInput = document.querySelector('input.hex-input[data-role='+role+']');
+    var lockBtn = document.querySelector('button.lock-btn[data-role='+role+']');
+
+    colorInput.addEventListener('input', function(e){
+      var hsl = hexToHsl(e.target.value);
+      base[role] = { h:(hsl.h-rotation+360)%360, s:hsl.s, l:hsl.l };
+      applyColors();
+    });
+
+    function commitHex(){
+      var v = hexInput.value.trim();
+      if (!/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)){
+        hexInput.value = currentHex(role).toUpperCase();
+        return;
+      }
+      if (v[0] !== '#') v = '#' + v;
+      var hsl = hexToHsl(v);
+      base[role] = { h:(hsl.h-rotation+360)%360, s:hsl.s, l:hsl.l };
+      applyColors();
+    }
+    hexInput.addEventListener('change', commitHex);
+    hexInput.addEventListener('keydown', function(e){
+      if (e.key === 'Enter'){ commitHex(); hexInput.blur(); }
+    });
+
+    lockBtn.addEventListener('click', function(){
+      locked[role] = !locked[role];
+      lockBtn.classList.toggle('locked', locked[role]);
+      lockBtn.setAttribute('aria-pressed', String(locked[role]));
+      lockBtn.setAttribute('aria-label', (locked[role] ? 'Unlock ' : 'Lock ') + roleLabels[role].toLowerCase());
+    });
+  });
+
+  /* ---------- hue slider ---------- */
+  var hueSlider = document.getElementById('hueSlider');
+  hueSlider.addEventListener('input', function(e){
+    rotation = Number(e.target.value);
+    applyColors();
+  });
+
+  /* ---------- randomize ---------- */
+  function generatePalette(){
+    var isDark = Math.random() < 0.5;
+    var bgHue = rand(0,360);
+    var out = {};
+    out.background = isDark
+      ? { h:bgHue, s:rand(6,18), l:rand(7,13) }
+      : { h:bgHue, s:rand(8,26), l:rand(93,98) };
+    out.text = isDark
+      ? { h:bgHue, s:rand(4,12), l:rand(90,97) }
+      : { h:bgHue, s:rand(10,22), l:rand(8,16) };
+    var primaryHue = rand(0,360);
+    out.primary = { h:primaryHue, s:rand(55,85), l: isDark ? rand(55,68) : rand(42,55) };
+    var secondaryHue = (primaryHue + rand(35,95)) % 360;
+    out.secondary = { h:secondaryHue, s:rand(45,75), l: isDark ? rand(55,68) : rand(38,52) };
+    var accentHue = (primaryHue + rand(130,220)) % 360;
+    out.accent = { h:accentHue, s:rand(60,90), l:rand(50,65) };
+    return out;
+  }
+  document.getElementById('randomizeBtn').addEventListener('click', function(){
+    var fresh = generatePalette();
+    roles.forEach(function(role){ if (!locked[role]) base[role] = fresh[role]; });
+    rotation = 0;
+    hueSlider.value = 0;
+    applyColors();
+    showToast('New palette shuffled');
+  });
+
+  /* ---------- device toggle ---------- */
+  var previewCanvas = document.getElementById('previewCanvas');
+  document.querySelectorAll('.device-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      document.querySelectorAll('.device-btn').forEach(function(b){
+        b.classList.remove('active'); b.setAttribute('aria-pressed','false');
+      });
+      btn.classList.add('active'); btn.setAttribute('aria-pressed','true');
+      previewCanvas.classList.toggle('force-mobile', btn.dataset.device === 'mobile');
+    });
+  });
+
+  /* ---------- export modal ---------- */
+  var overlay = document.getElementById('exportOverlay');
+  var codeText = document.getElementById('codeText');
+  var codeBlock = document.getElementById('codeBlock');
+  var pngPreview = document.getElementById('pngPreview');
+  var copyBtn = document.getElementById('copyCodeBtn');
+  var currentFormat = 'css';
+
+  function genCode(format){
+    var p = paletteHexes();
+    if (format === 'css'){
+      return ':root {\n  --color-text: ' + p.text + ';\n  --color-background: ' + p.background +
+             ';\n  --color-primary: ' + p.primary + ';\n  --color-secondary: ' + p.secondary +
+             ';\n  --color-accent: ' + p.accent + ';\n}';
+    }
+    if (format === 'tailwind'){
+      return "// tailwind.config.js\nmodule.exports = {\n  theme: {\n    extend: {\n      colors: {\n" +
+             "        text: '" + p.text + "',\n        background: '" + p.background + "',\n" +
+             "        primary: '" + p.primary + "',\n        secondary: '" + p.secondary + "',\n" +
+             "        accent: '" + p.accent + "',\n      }\n    }\n  }\n}";
+    }
+    if (format === 'json'){
+      return JSON.stringify(p, null, 2);
+    }
+    return '';
+  }
+
+  function drawSwatchCanvas(){
+    var canvas = document.getElementById('swatchCanvas');
+    var ctx = canvas.getContext('2d');
+    var p = paletteHexes();
+    var w = canvas.width, h = canvas.height;
+    var colW = w / roles.length;
+    var swatchH = h - 44;
+    ctx.fillStyle = '#1B1D21';
+    ctx.fillRect(0,0,w,h);
+    roles.forEach(function(role, i){
+      ctx.fillStyle = p[role];
+      ctx.fillRect(i*colW, 0, colW, swatchH);
+      ctx.fillStyle = '#EDEDEA';
+      ctx.font = '600 13px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(roleLabels[role], i*colW + colW/2, h-24);
+      ctx.font = '12px monospace';
+      ctx.fillText(p[role].toUpperCase(), i*colW + colW/2, h-7);
+    });
+  }
+
+  function renderExport(){
+    if (currentFormat === 'png'){
+      codeBlock.classList.add('hidden');
+      pngPreview.classList.remove('hidden');
+      copyBtn.classList.add('hidden');
+      drawSwatchCanvas();
+    } else {
+      codeBlock.classList.remove('hidden');
+      pngPreview.classList.add('hidden');
+      copyBtn.classList.remove('hidden');
+      codeText.textContent = genCode(currentFormat);
+    }
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      document.querySelectorAll('.tab-btn').forEach(function(b){ b.classList.remove('active'); });
+      btn.classList.add('active');
+      currentFormat = btn.dataset.format;
+      renderExport();
+    });
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', function(){
+    overlay.classList.remove('hidden');
+    currentFormat = 'css';
+    document.querySelectorAll('.tab-btn').forEach(function(b){
+      b.classList.toggle('active', b.dataset.format === 'css');
+    });
+    renderExport();
+    document.getElementById('closeExport').focus();
+  });
+  document.getElementById('closeExport').addEventListener('click', function(){ overlay.classList.add('hidden'); });
+  overlay.addEventListener('click', function(e){ if (e.target === overlay) overlay.classList.add('hidden'); });
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && !overlay.classList.contains('hidden')) overlay.classList.add('hidden');
+  });
+
+  copyBtn.addEventListener('click', function(){
+    var text = codeText.textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){
+        showToast('Copied to clipboard');
+      }).catch(function(){ fallbackCopy(text); });
+    } else {
+      fallbackCopy(text);
+    }
+  });
+  function fallbackCopy(text){
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try{
+      document.execCommand('copy');
+      showToast('Copied to clipboard');
+    } catch(err){
+      showToast('Copy failed — select the text manually');
+    }
+    document.body.removeChild(ta);
+  }
+
+  document.getElementById('downloadPngBtn').addEventListener('click', function(){
+    var canvas = document.getElementById('swatchCanvas');
+    var link = document.createElement('a');
+    link.download = 'huecraft-palette.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    showToast('Palette PNG downloaded');
+  });
+
+  /* ---------- toast ---------- */
+  var toastTimer;
+  function showToast(msg){
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.remove('visible'); }, 2200);
+  }
+
+  /* ---------- init ---------- */
+  applyColors();
+})();
+</script>
+</body>
+</html>
